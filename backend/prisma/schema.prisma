@@ -1,0 +1,376 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Enumérations
+enum UserRole {
+  customer
+  vendor
+  delivery
+  admin
+}
+
+enum VendorType {
+  ecommerce
+  grocery
+  restaurant
+  pharmacy
+}
+
+enum OrderStatus {
+  pending
+  confirmed
+  preparing
+  ready
+  picked_up
+  delivered
+  cancelled
+  refunded
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  failed
+  refunded
+}
+
+enum PaymentMethod {
+  card
+  cash
+  wallet
+}
+
+// Modèle User
+model User {
+  id                   String    @id @default(cuid())
+  email                String    @unique
+  password             String
+  role                 UserRole  @default(customer)
+  firstName            String    @map("first_name")
+  lastName             String    @map("last_name")
+  phone                String?
+  avatar               String?
+  isActive             Boolean   @default(true) @map("is_active")
+  isEmailVerified      Boolean   @default(false) @map("is_email_verified")
+  emailVerifiedAt      DateTime? @map("email_verified_at")
+  lastLoginAt          DateTime? @map("last_login_at")
+  resetPasswordToken   String?   @map("reset_password_token")
+  resetPasswordExpires DateTime? @map("reset_password_expires")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  vendorProfile   VendorProfile?
+  deliveryProfile DeliveryProfile?
+  orders          Order[]          @relation("CustomerOrders")
+  reviews         Review[]
+  addresses       Address[]
+  notifications   Notification[]
+  cart            Cart? // One-to-one relation avec Cart
+
+  @@map("users")
+}
+
+// Profil Vendeur
+model VendorProfile {
+  id                    String     @id @default(cuid())
+  userId                String     @unique @map("user_id")
+  businessName          String     @map("business_name")
+  vendorType            VendorType @map("vendor_type")
+  description           String?
+  logo                  String?
+  coverImage            String?    @map("cover_image")
+  isApproved            Boolean    @default(false) @map("is_approved")
+  isOpen                Boolean    @default(true) @map("is_open")
+  commissionRate        Float      @default(10.0) @map("commission_rate")
+  minOrderAmount        Float?     @map("min_order_amount")
+  deliveryFee           Float      @default(0) @map("delivery_fee")
+  freeDeliveryThreshold Float?     @map("free_delivery_threshold")
+  rating                Float      @default(0)
+  totalReviews          Int        @default(0) @map("total_reviews")
+  createdAt             DateTime   @default(now()) @map("created_at")
+  updatedAt             DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addresses    VendorAddress[]
+  openingHours OpeningHour[]
+  products     Product[]
+  orders       Order[]         @relation("VendorOrders")
+  reviews      Review[] // Relation inverse pour les avis
+
+  @@map("vendor_profiles")
+}
+
+// Adresse Vendeur
+model VendorAddress {
+  id         String   @id @default(cuid())
+  vendorId   String   @map("vendor_id")
+  street     String
+  city       String
+  state      String
+  country    String
+  postalCode String   @map("postal_code")
+  latitude   Float?
+  longitude  Float?
+  isPrimary  Boolean  @default(false) @map("is_primary")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@unique([vendorId, isPrimary])
+  @@map("vendor_addresses")
+}
+
+// Horaires d'ouverture
+model OpeningHour {
+  id        String   @id @default(cuid())
+  vendorId  String   @map("vendor_id")
+  dayOfWeek Int      @map("day_of_week") // 0-6 (Sunday-Saturday)
+  openTime  String?  @map("open_time") // HH:MM format
+  closeTime String?  @map("close_time")
+  isClosed  Boolean  @default(false) @map("is_closed")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  vendor VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@map("opening_hours")
+}
+
+// Profil Livreur
+model DeliveryProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique @map("user_id")
+  vehicleType     String   @map("vehicle_type") // bike, scooter, car
+  vehiclePlate    String?  @map("vehicle_plate")
+  isAvailable     Boolean  @default(true) @map("is_available")
+  isVerified      Boolean  @default(false) @map("is_verified")
+  currentLat      Float?   @map("current_lat")
+  currentLng      Float?   @map("current_lng")
+  totalDeliveries Int      @default(0) @map("total_deliveries")
+  rating          Float    @default(0)
+  totalReviews    Int      @default(0) @map("total_reviews")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user       User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries Order[] @relation("DeliveryOrders")
+
+  @@map("delivery_profiles")
+}
+
+// Produit
+model Product {
+  id             String   @id @default(cuid())
+  vendorId       String   @map("vendor_id")
+  name           String
+  description    String?
+  price          Float
+  compareAtPrice Float?   @map("compare_at_price")
+  costPerItem    Float?   @map("cost_per_item")
+  sku            String?
+  barcode        String?
+  stock          Int      @default(0)
+  isAvailable    Boolean  @default(true) @map("is_available")
+  isDigital      Boolean  @default(false) @map("is_digital")
+  weight         Float?
+  images         Json     @default("[]")
+  category       String?
+  tags           Json     @default("[]")
+  attributes     Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  vendor     VendorProfile @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@map("products")
+}
+
+// Panier (One-to-One avec User)
+model Cart {
+  id        String   @id @default(cuid())
+  userId    String   @unique @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String   @map("cart_id")
+  productId String   @map("product_id")
+  quantity  Int
+  price     Float
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("cart_items")
+}
+
+// Commande
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique @map("order_number")
+  customerId      String        @map("customer_id")
+  vendorId        String        @map("vendor_id")
+  deliveryId      String?       @map("delivery_id")
+  status          OrderStatus   @default(pending)
+  subtotal        Float
+  deliveryFee     Float         @map("delivery_fee")
+  serviceFee      Float         @default(0) @map("service_fee")
+  tax             Float         @default(0)
+  discount        Float         @default(0)
+  total           Float
+  paymentMethod   PaymentMethod @map("payment_method")
+  paymentStatus   PaymentStatus @default(pending) @map("payment_status")
+  paymentIntentId String?       @map("payment_intent_id")
+  notes           String?
+  customerAddress Json          @map("customer_address")
+  customerPhone   String        @map("customer_phone")
+  scheduledTime   DateTime?     @map("scheduled_time")
+  deliveredAt     DateTime?     @map("delivered_at")
+  cancelledAt     DateTime?     @map("cancelled_at")
+  cancelReason    String?       @map("cancel_reason")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  customer User             @relation("CustomerOrders", fields: [customerId], references: [id])
+  vendor   VendorProfile    @relation("VendorOrders", fields: [vendorId], references: [id])
+  delivery DeliveryProfile? @relation("DeliveryOrders", fields: [deliveryId], references: [id])
+  items    OrderItem[]
+  payment  Payment?
+  tracking OrderTracking[]
+
+  @@index([customerId])
+  @@index([vendorId])
+  @@index([deliveryId])
+  @@index([status])
+  @@map("orders")
+}
+
+model OrderItem {
+  id           String   @id @default(cuid())
+  orderId      String   @map("order_id")
+  productId    String   @map("product_id")
+  productName  String   @map("product_name")
+  productImage String?  @map("product_image")
+  quantity     Int
+  price        Float
+  total        Float
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+model OrderTracking {
+  id        String      @id @default(cuid())
+  orderId   String      @map("order_id")
+  status    OrderStatus
+  location  Json?
+  note      String?
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_tracking")
+}
+
+// Paiement
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String        @unique @map("order_id")
+  amount          Float
+  currency        String        @default("EUR")
+  paymentMethod   PaymentMethod @map("payment_method")
+  paymentIntentId String        @map("payment_intent_id")
+  status          PaymentStatus
+  transactionId   String?       @map("transaction_id")
+  metadata        Json?
+  paidAt          DateTime?     @map("paid_at")
+  refundedAt      DateTime?     @map("refunded_at")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
+}
+
+// Adresse utilisateur
+model Address {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  label      String // Home, Work, etc.
+  street     String
+  city       String
+  state      String
+  country    String
+  postalCode String   @map("postal_code")
+  latitude   Float?
+  longitude  Float?
+  isDefault  Boolean  @default(false) @map("is_default")
+  phone      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("addresses")
+}
+
+// Avis
+model Review {
+  id         String    @id @default(cuid())
+  orderId    String    @unique @map("order_id")
+  userId     String    @map("user_id")
+  vendorId   String    @map("vendor_id")
+  rating     Int // 1-5
+  comment    String?
+  images     Json      @default("[]")
+  isVerified Boolean   @default(true) @map("is_verified")
+  reply      String?
+  replyAt    DateTime? @map("reply_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  user   User          @relation(fields: [userId], references: [id])
+  vendor VendorProfile @relation(fields: [vendorId], references: [id])
+
+  @@map("reviews")
+}
+
+// Notification
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  title     String
+  message   String
+  type      String // order, promotion, system
+  data      Json?
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
