@@ -6,6 +6,8 @@ import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 import authRoutes from './routes/authRoutes';
 import rateLimit from 'express-rate-limit';
+import vendorRoutes from './routes/vendorRoutes';
+import productRoutes from './routes/productRoutes';
 
 // Load environment variables
 dotenv.config();
@@ -42,7 +44,8 @@ app.use('/api', limiter);
 
 // Routes
 app.use('/api/auth', authRoutes);
-
+app.use('/api/vendors', vendorRoutes);
+app.use('/api/products', productRoutes);
 // Health check endpoint
 app.get('/health', (req, res) => {
   res.json({
